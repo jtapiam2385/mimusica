@@ -582,7 +582,7 @@ const P={q:LS.get('np.q',[]),i:LS.get('np.i',-1),shuf:LS.get('np.shuf',false),re
   playNext(ids){if(!this.cur()){this.play(ids,0);return}this.q.splice(this.i+1,0,...ids);this.save();toast('Se reproducirá a continuación',1500)},
   enqueue(ids){if(!this.cur()){this.play(ids,0);return}this.q.push(...ids);this.save();toast('Añadido a la cola',1500)}
 };
-window.addEventListener('online',()=>{const w=P.waitOnline;if(w){P.waitOnline=null;P.load(w.i,true,w.t)}});async function prefetchNext(id){if(P.pre&&P.pre.id===id)return;P.pre={id,u:null};try{const r=await fetch(await urlFor(id));if(!r.ok)throw 0;const b=await r.blob();if(P.pre&&P.pre.id===id){P.pre.u=URL.createObjectURL(b);(P.blobs=P.blobs||[]).push(P.pre.u)}}catch(e){if(P.pre&&P.pre.id===id)P.pre=null}}async function playRandomAlbum(){const L=S.lib.albumList.filter(a=>a.tr.length&&(a.ar||a.arn||a.id)!==P.lastAr);if(!L.length)return;const A=L[Math.floor(Math.random()*L.length)];P.lastAr=A.ar||A.arn||A.id;try{await loadAlbumTags(A)}catch(e){}P.play(A.tr,0,{amode:true,from:'Álbumes al azar · '+A.t})}function shuffleArr(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+window.addEventListener('online',()=>{const w=P.waitOnline;if(w){P.waitOnline=null;P.load(w.i,true,w.t)}});async function prefetchNext(id){if(P.pre&&P.pre.id===id)return;P.pre={id,u:null};try{const r=await fetch(await urlFor(id));if(!r.ok)throw 0;const b=await r.blob();if(P.pre&&P.pre.id===id){P.pre.u=URL.createObjectURL(b);(P.blobs=P.blobs||[]).push(P.pre.u)}}catch(e){if(P.pre&&P.pre.id===id)P.pre=null}}function unlockAudio(){try{if(!audio.src||audio.paused){audio.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';const p=audio.play();if(p)p.catch(()=>{})}}catch(e){}}async function playRandomAlbum(){const L=S.lib.albumList.filter(a=>a.tr.length&&(a.ar||a.arn||a.id)!==P.lastAr);if(!L.length)return;const A=L[Math.floor(Math.random()*L.length)];P.lastAr=A.ar||A.arn||A.id;try{await Promise.race([loadAlbumTags(A),sleep(6000)])}catch(e){}sortAlbumTracks(A);P.play(A.tr,0,{amode:true,from:'Álbumes al azar · '+A.t})}function shuffleArr(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 audio.addEventListener('ended',()=>P.next(true));
 audio.addEventListener('play',updatePlayButtons);audio.addEventListener('pause',()=>{updatePlayButtons();LS.set('np.t',audio.currentTime)});
 audio.addEventListener('error',async()=>{
@@ -1016,7 +1016,7 @@ document.addEventListener('click',e=>{
   switch(a.dataset.act){
     case'rescan':closeAll();if(S.demo){toast('Modo demo');break}scanLibrary(false);break;
     case'fullscan':if(confirm('¿Leer toda la biblioteca desde cero?'))scanLibrary(true);break;
-    case'ashuf':playRandomAlbum();break;case'mbrun':if(S.demo){toast('En modo demo no se consulta MusicBrainz');break}MB.run(true);setTimeout(()=>renderView(true),100);break;
+    case'ashuf':unlockAudio();toast('Eligiendo un disco…',1500);playRandomAlbum();break;case'mbrun':if(S.demo){toast('En modo demo no se consulta MusicBrainz');break}MB.run(true);setTimeout(()=>renderView(true),100);break;
     case'checkone':toast('Revisando…',1200);MB.checkArtist(k).then(()=>{saveMB();updateBadge();renderView(true)}).catch(err=>toast(err.message));break;
     case'notif':Notification.requestPermission().then(p=>{toast(p==='granted'?'Avisos activados':'Avisos no permitidos');renderView(true)});break;
     case'fixartist':fixArtist(k);break;
