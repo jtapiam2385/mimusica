@@ -259,7 +259,7 @@ async function gget(url,tries=0){
 }
 // La sesión de Microsoft para apps web dura 24 h. Cuando vence, se renueva sola
 // pasando por Microsoft sin pedir nada (prompt=none) y se retoma la canción.
-function autoReauth(){
+const DBG=LS.get('dbg',[])||[];function dbg(m){DBG.push(new Date().toTimeString().slice(0,8)+' '+m);if(DBG.length>120)DBG.splice(0,DBG.length-120);LS.set('dbg',DBG)}let wdT=-1,wdSame=0;function watchdog(){if(!P.cur()||!P.wantPlay||S.demo)return;const t=audio.currentTime,d=audio.duration;if(audio.ended&&P._endedId!==P.cur()){dbg('vigilante: fin sin aviso');P._endedId=P.cur();P.next(true);return}if(!audio.paused&&t===wdT){wdSame++}else wdSame=0;wdT=t;if(wdSame>=2&&isFinite(d)&&d-t<2){dbg('vigilante: final atascado');wdSame=0;P.next(true);return}if(P.loadAt&&Date.now()-P.loadAt>12000&&t<0.5&&P._wdId!==P.cur()){P._wdId=P.cur();dbg('vigilante: no arrancó, reintento');delete urlCache[P.cur()];P.load(P.i,true,0)}}function autoReauth(){dbg('reconexión Microsoft');
   if(S.demo||S.redirecting||!S.settings.clientId)return false;
   const last=LS.get('autoAuthAt',0);
   if(Date.now()-last<3*60e3){showBanner();return false}
@@ -558,17 +558,17 @@ const P={q:LS.get('np.q',[]),i:LS.get('np.i',-1),shuf:LS.get('np.shuf',false),re
     this.i=i;const id=this.q[i];const my=++this.tok;this.wantPlay=autoplay;
     updatePlayerUI();this.save();
     try{
-      const u=(P.pre&&P.pre.id===id&&P.pre.u)?P.pre.u:await urlFor(id);if(my!==this.tok)return;
+      const pre=!!(P.pre&&P.pre.id===id&&P.pre.u);dbg('cargar '+(i+1)+(pre?' (precargada)':'')+(autoplay?' play':''));this.loadAt=Date.now();const u=pre?P.pre.u:await urlFor(id);if(my!==this.tok)return;
       audio.src=u;P.blobs=(P.blobs||[]).filter(x=>{if(x!==u&&!(P.pre&&P.pre.u===x)){URL.revokeObjectURL(x);return false}return true});
       if(at)audio.currentTime=at;
-      if(autoplay)await audio.play().catch(e=>{if(e.name!=='AbortError')throw e});
+      if(autoplay)await audio.play().then(()=>dbg('play ok')).catch(e=>{dbg('play rechazado: '+e.name);if(e.name!=='AbortError')throw e});
       updateMediaSession();
       const nx=this.q[i+1];if(nx&&!S.demo)prefetchNext(nx);
       const t=S.lib.tracks[id];
       if(t){queueCover(t.a);if(!S.tags[id]&&!S.demo&&!S.tagsBroken)readTags(id).then(()=>{if(this.cur()===id){updatePlayerUI();updateMediaSession()}}).catch(()=>{})}
     }catch(e){if(my!==this.tok)return;if(e instanceof AuthErr){showBanner();return}if(!navigator.onLine||e instanceof TypeError){P.waitOnline={i,t:at};toast('Sin señal: sigo cuando vuelva la conexión',4000);return}toast('No se pudo reproducir: '+e.message);}
   },
-  toggle(){if(!this.cur())return;if(!audio.src){this.load(this.i,true,LS.get('np.t',0));return}audio.paused?audio.play():audio.pause()},
+  toggle(){if(!this.cur())return;if(!audio.src){this.load(this.i,true,LS.get('np.t',0));return}if(audio.paused){this.wantPlay=true;audio.play()}else{this.wantPlay=false;audio.pause()}},
   next(auto){if(this.rep===2&&auto){audio.currentTime=0;audio.play();return}if(this.amode&&this.i>=this.q.length-1){playRandomAlbum();return}
     if(this.i<this.q.length-1)this.load(this.i+1);else if(this.rep===1)this.load(0);else if(auto){audio.pause();audio.currentTime=0}},
   prev(){if(audio.currentTime>4){audio.currentTime=0;return}if(this.i>0)this.load(this.i-1);else audio.currentTime=0},
@@ -583,7 +583,7 @@ const P={q:LS.get('np.q',[]),i:LS.get('np.i',-1),shuf:LS.get('np.shuf',false),re
   enqueue(ids){if(!this.cur()){this.play(ids,0);return}this.q.push(...ids);this.save();toast('Añadido a la cola',1500)}
 };
 window.addEventListener('online',()=>{const w=P.waitOnline;if(w){P.waitOnline=null;P.load(w.i,true,w.t)}});async function prefetchNext(id){if(P.pre&&P.pre.id===id)return;P.pre={id,u:null};try{const r=await fetch(await urlFor(id));if(!r.ok)throw 0;const b=await r.blob();if(P.pre&&P.pre.id===id){P.pre.u=URL.createObjectURL(b);(P.blobs=P.blobs||[]).push(P.pre.u)}}catch(e){if(P.pre&&P.pre.id===id)P.pre=null}}function unlockAudio(){try{if(!audio.src||audio.paused){audio.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';const p=audio.play();if(p)p.catch(()=>{})}}catch(e){}}async function playRandomAlbum(){const L=S.lib.albumList.filter(a=>a.tr.length&&(a.ar||a.arn||a.id)!==P.lastAr);if(!L.length)return;const A=L[Math.floor(Math.random()*L.length)];P.lastAr=A.ar||A.arn||A.id;try{await Promise.race([loadAlbumTags(A),sleep(6000)])}catch(e){}sortAlbumTracks(A);P.play(A.tr,0,{amode:true,from:'Álbumes al azar · '+A.t})}function shuffleArr(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
-audio.addEventListener('ended',()=>P.next(true));
+audio.addEventListener('ended',()=>{dbg('fin canción '+(P.i+1)+'/'+P.q.length);P._endedId=P.cur();P.next(true)});['pause','play','playing','waiting','stalled'].forEach(ev=>audio.addEventListener(ev,()=>dbg('audio:'+ev+' t='+audio.currentTime.toFixed(1))));document.addEventListener('visibilitychange',()=>dbg('pantalla:'+document.visibilityState));setInterval(watchdog,4000);
 audio.addEventListener('play',updatePlayButtons);audio.addEventListener('pause',()=>{updatePlayButtons();LS.set('np.t',audio.currentTime)});
 audio.addEventListener('error',async()=>{
   const id=P.cur();if(!id||!audio.src||S.demo)return;
@@ -628,7 +628,7 @@ function updateMediaSession(){
   try{navigator.mediaSession.metadata=new MediaMetadata({title:c.title,artist:c.artist,album:c.album,artwork:u?[{src:u,sizes:'512x512'}]:[{src:'icon-512.png',sizes:'512x512',type:'image/png'}]})}catch(e){}
 }
 if('mediaSession' in navigator){const ms=navigator.mediaSession;const h=(a,f)=>{try{ms.setActionHandler(a,f)}catch(e){}};
-  h('play',()=>P.toggle());h('pause',()=>audio.pause());h('previoustrack',()=>P.prev());h('nexttrack',()=>P.next());
+  h('play',()=>P.toggle());h('pause',()=>{P.wantPlay=false;audio.pause()});h('previoustrack',()=>P.prev());h('nexttrack',()=>P.next());
   h('seekto',d=>{if(d.seekTime!=null)audio.currentTime=d.seekTime});h('seekbackward',()=>audio.currentTime-=10);h('seekforward',()=>audio.currentTime+=10);}
 
 /* ====================== MusicBrainz: faltantes y novedades ====================== */
@@ -875,7 +875,8 @@ const VIEWS={
       <div class="field"><div class="lbl">ID de aplicación (client ID)</div><input id="setCid" value="${esc(s.clientId)}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></div>
       <div class="small muted">Dirección de redirección para registrar en Microsoft:</div><code class="uri">${esc(redirectUri())}</code>
       <div class="btns" style="padding:8px 0 0">${Auth.logged()?`<button class="btn sm" data-act="logout">Cerrar sesión</button>`:`<button class="btn sm pri" data-act="login">Iniciar sesión</button>`}<button class="btn sm" data-go="#/setup">Ver instrucciones</button></div></div>
-      <div class="pad ts">Mi Música · versión 1.0${S.demo?' · modo demo':''}</div>`;
+      <div class="card"><h3>Diagnóstico</h3><div class="small muted">Últimos eventos del reproductor, para revisar fallas.</div><pre style="white-space:pre-wrap;font-size:11px;max-height:240px;overflow:auto;background:#0d0d0d;padding:8px;border-radius:8px">${esc(DBG.slice(-40).reverse().join('
+'))||'—'}</pre><div class="btns" style="padding:6px 0 0"><button class="btn sm" data-act="copydbg">Copiar</button><button class="btn sm" data-act="cleardbg">Borrar</button></div></div><div class="pad ts">Mi Música · versión 1.1${S.demo?' · modo demo':''}</div>`;
   },
   setup(){
     setTitle('Configurar');
@@ -1016,7 +1017,8 @@ document.addEventListener('click',e=>{
   switch(a.dataset.act){
     case'rescan':closeAll();if(S.demo){toast('Modo demo');break}scanLibrary(false);break;
     case'fullscan':if(confirm('¿Leer toda la biblioteca desde cero?'))scanLibrary(true);break;
-    case'ashuf':unlockAudio();toast('Eligiendo un disco…',1500);playRandomAlbum();break;case'mbrun':if(S.demo){toast('En modo demo no se consulta MusicBrainz');break}MB.run(true);setTimeout(()=>renderView(true),100);break;
+    case'copydbg':navigator.clipboard&&navigator.clipboard.writeText(DBG.join('
+')).then(()=>toast('Copiado'),()=>toast('No se pudo copiar'));break;case'cleardbg':DBG.length=0;LS.set('dbg',[]);renderView(true);break;case'ashuf':unlockAudio();toast('Eligiendo un disco…',1500);playRandomAlbum();break;case'mbrun':if(S.demo){toast('En modo demo no se consulta MusicBrainz');break}MB.run(true);setTimeout(()=>renderView(true),100);break;
     case'checkone':toast('Revisando…',1200);MB.checkArtist(k).then(()=>{saveMB();updateBadge();renderView(true)}).catch(err=>toast(err.message));break;
     case'notif':Notification.requestPermission().then(p=>{toast(p==='granted'?'Avisos activados':'Avisos no permitidos');renderView(true)});break;
     case'fixartist':fixArtist(k);break;
@@ -1091,7 +1093,7 @@ function demoUrl(id){
 }
 
 /* ====================== inicio ====================== */
-async function init(){
+async function init(){dbg('inicio app');
   S.demo=new URLSearchParams(location.search).has('demo');
   if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
   if(S.demo){loadDemo();S.newsN=computeAlerts().news.length;P.q=[];P.i=-1}
